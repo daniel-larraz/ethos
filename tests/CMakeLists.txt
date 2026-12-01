@@ -115,6 +115,15 @@ set(ethos_test_file_list
     distinct_value_testers.eo
     gt_eval.eo
     let-binder-ex.eo
+    assoc-partial-app.eo
+    reset-builtins.cpc
+    keyword-one-letter.eo
+    quote-param-bound.eo
+    expr-trie-prefix.eo
+    expr-trie-overload.eo
+    reset-reference.cpc
+    quoted-symbol-whitespace.eo
+    reference-attribute-no-value.eo
     skolemize-v1.eo
     skolemize-v2.eo
     overloading-arith.eo
@@ -125,9 +134,8 @@ set(ethos_test_file_list
     implicit-then-var.eo
     is_eq.eo
     simple-reference.eo
-    reference-define-fun.eo
     reference-definitions.eo
-    reference-define-const-macro.eo
+    reference-definitions-forall.eo
     simple-quant-reference.eo
     simple-lra-reference.eo
     check-sat-assuming-reference.eo
@@ -175,6 +183,7 @@ set(ethos_test_file_list
     list-nth-non-list.eo
     eo-list-ops.eo
     eo-list-ops-napply.eo
+    eval-issue-273.eo
     curry-nary.eo
     arg-list-cong.eo
     arg-list-distinct-elim.eo
@@ -183,6 +192,7 @@ set(ethos_test_file_list
     list-non-singleton.eo
     list-non-singleton-left.eo
     code-point-oob.eo
+    max-code-point-default.eo
     homogeneous-list-ops.eo
     quant-sk-type.eo
     fwd-decl-nground.eo
@@ -214,6 +224,32 @@ macro(ethos_fail_test file regex)
   set_tests_properties(${file} PROPERTIES TIMEOUT 40)
 endmacro()
 
+# a test that is run with the given command line options
+macro(ethos_test_opts file)
+  add_test(
+    NAME ${file}
+    COMMAND $<TARGET_FILE:ethos> ${ARGN} ${CMAKE_CURRENT_LIST_DIR}/${file}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+  set_tests_properties(${file} PROPERTIES TIMEOUT 40)
+endmacro()
+
+ethos_test_opts(max-code-point-unicode.eo --max-code-point=0x10FFFF)
+ethos_test_opts(max-code-point-ascii.eo --max-code-point=127)
+
+add_test(
+  NAME max-code-point-invalid-fail.eo
+  COMMAND
+    ${CMAKE_COMMAND}
+    "-DTEST_BINARY=$<TARGET_FILE:ethos>"
+    "-DTEST_ARGS=--max-code-point=0x110000"
+    "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/max-code-point-invalid-fail.eo"
+    "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
+    "-DEXPECT_REGEX=invalid value for --max-code-point"
+    -P ${CMAKE_CURRENT_LIST_DIR}/expect_error.cmake
+)
+set_tests_properties(max-code-point-invalid-fail.eo PROPERTIES TIMEOUT 40)
+
 foreach(file ${ethos_test_file_list})
   ethos_test(${file})
 endforeach()
@@ -234,6 +270,12 @@ ethos_fail_test(reference-reset-assertions-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-define-fun-equation-fail.eo
                 "was not part of the referenced assertions")
+ethos_fail_test(reference-define-fun-forall-fail.eo
+                "was not part of the referenced assertions")
+ethos_fail_test(reference-define-fun-capture-fail.eo
+                "The assumption @captured was not part of the referenced assertions")
+ethos_fail_test(reference-define-fun-no-binder-fail.eo
+                "Expected symbol 'forall' to be defined as a binder")
 ethos_fail_test(reference-define-const-equation-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-push-pop.eo
@@ -272,3 +314,43 @@ ethos_fail_test(declare-consts-missing-string-result.eo
                 "Message: No type rule declared for literal kind STRING; use declare-consts")
 ethos_fail_test(declare-consts-boolean.eo
                 "Error: .*declare-consts-boolean.eo:[0-9]+.[0-9]+: Cannot set a type rule for kind BOOLEAN")
+ethos_fail_test(requires-arity-fail.eo
+                "Error: .*requires-arity-fail.eo:[0-9]+.[0-9]+: A step of rule r failed to check")
+ethos_fail_test(list-op-arity-fail.eo
+                "Error: .*list-op-arity-fail.eo:[0-9]+.[0-9]+: A step of rule r failed to check")
+ethos_fail_test(reference-include-fail.eo
+                "was not part of the referenced assertions")
+ethos_fail_test(string-control-char-fail.eo
+                "Control characters other than whitespace are not permitted in string literals")
+ethos_fail_test(string-nul-fail.eo
+                "Control characters other than whitespace are not permitted in string literals")
+ethos_fail_test(quoted-symbol-nul-fail.eo
+                "Illegal character in quoted symbol")
+ethos_fail_test(quoted-symbol-control-char-fail.eo
+                "Illegal character in quoted symbol")
+ethos_fail_test(quoted-symbol-backslash-fail.eo
+                "Illegal character in quoted symbol")
+ethos_fail_test(rational-no-digits-fail.eo
+                "Could not find symbol -/5")
+ethos_fail_test(decimal-no-digits-fail.eo
+                "Could not find symbol -.5")
+ethos_fail_test(reference-bv-zero-width-fail.eo
+                "Error: .*reference-bv-zero-width-fail.smt2:[0-9]+.[0-9]+: Bit-vector literals must have positive width")
+ethos_fail_test(include-missing-fail.eo
+                "Error: .*include-missing-fail.eo:[0-9]+.[0-9]+: Cannot include file")
+ethos_fail_test(let-binder-param-fail.eo
+                "The constructors given by :let-binder cannot depend on parameters")
+ethos_fail_test(quote-param-bound-fail.eo
+                "Unexpected value of quoted child #2")
+ethos_fail_test(var-one-arg-fail.eo
+                "Expected two arguments to eo::var")
+ethos_fail_test(var-unchecked-fail.eo
+                "Expected two arguments to eo::var")
+ethos_fail_test(extract-arity-fail.eo
+                "Error: .*extract-arity-fail.eo:[0-9]+.[0-9]+: A step of rule r failed to check")
+ethos_fail_test(hex-extract-print-fail.eo
+                "Expression: .f #b01111.")
+ethos_fail_test(include-dir-fail.eo
+                "Error: .*include-dir-fail.eo:[0-9]+.[0-9]+: Cannot include file")
+ethos_fail_test(reset-signature-fail.eo
+                "Error: .*reset-signature-fail.eo:[0-9]+.[0-9]+: Cannot use reset in signature files")
