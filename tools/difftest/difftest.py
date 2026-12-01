@@ -377,23 +377,55 @@ class Case:
     stdin: Path = None  # file to read standard input from (default: empty)
 
 
+def cmake_test_options(tests_dir):
+    """The options tests/CMakeLists.txt runs a regression with, by file name:
+    those of `ethos_test_opts(<file> <option>...)`, and the `-DTEST_ARGS=`
+    of an `add_test` whose `-DTEST_FILE=` is
+    `${CMAKE_CURRENT_LIST_DIR}/<file>` (expect_error.cmake passes it on as a
+    CMake list, whose items `;` separates). Regressions not named there
+    run without options."""
+    path = tests_dir / "CMakeLists.txt"
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8")
+    options = {}
+    for m in re.finditer(r"^\s*ethos_test_opts\(([^)]*)\)", text, re.M):
+        words = m.group(1).split()
+        options[words[0]] = words[1:]
+    for m in re.finditer(r"\badd_test\((.*?)\n\s*\)", text, re.S):
+        body = m.group(1)
+        targs = re.search(r'"-DTEST_ARGS=([^"]*)"', body)
+        tfile = re.search(r'"-DTEST_FILE=\$\{CMAKE_CURRENT_LIST_DIR\}/([^"$]+)"', body)
+        if targs and tfile:
+            options[tfile.group(1)] = [a for a in targs.group(1).split(";") if a]
+    return options
+
+
 def regression_cases(tests_dir):
-    """Every top-level .eo and .smt2 file of Ethos's tests/ directory.
+    """Every top-level .eo and .smt2 file of Ethos's tests/ directory, and
+    the top-level .cpc files that tests/CMakeLists.txt runs.
 
     Run the way tests/CMakeLists.txt runs them: absolute path, working
-    directory = repository root, no options. Files that are only included by
-    other tests are run on their own too; the two checkers must agree on
-    those as well. tests/smtlib holds cvc5 inputs and is skipped.
+    directory = repository root, and the options CMakeLists.txt gives the
+    file, if any (cmake_test_options), before it; both checkers get them.
+    Files that are only included by other tests are run on their own too;
+    the two checkers must agree on those as well. tests/smtlib holds cvc5
+    inputs and is skipped.
     """
     tests_dir = tests_dir.resolve()
+    options = cmake_test_options(tests_dir)
+    cmake = tests_dir / "CMakeLists.txt"
+    named = set(re.findall(r"[\w.+-]+\.cpc\b", cmake.read_text(encoding="utf-8"))) \
+        if cmake.is_file() else set()
     files = sorted(
         p for p in tests_dir.iterdir()
-        if p.is_file() and p.suffix in (".eo", ".smt2")
+        if p.is_file() and (p.suffix in (".eo", ".smt2")
+                            or (p.suffix == ".cpc" and p.name in named))
     )
     return [
         Case(
             name=f"tests/{p.name}",
-            args=[str(p)],
+            args=[*options.get(p.name, []), str(p)],
             cwd=str(tests_dir.parent),
             path=p,
             root=tests_dir,

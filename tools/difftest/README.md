@@ -68,11 +68,15 @@ deliberately: it defines what "the same" means.
 ## Inputs
 
 - **Regressions** (`--tests`): every top-level `.eo` and `.smt2` file in
-  Ethos's `tests/` directory. Each is run the way `tests/CMakeLists.txt` runs
-  it: by absolute path, from the repository root, with no options. Files that
-  other tests include and the `.smt2` reference files are run on their own
-  too; the checkers must agree on those as well. `tests/smtlib/` holds cvc5
-  inputs and is skipped. Today: 230 cases.
+  Ethos's `tests/` directory, and the top-level `.cpc` files that
+  `tests/CMakeLists.txt` runs. Each is run the way `tests/CMakeLists.txt`
+  runs it: by absolute path, from the repository root, with the options it
+  gives the file (`ethos_test_opts`, or `-DTEST_ARGS` of an `add_test`;
+  today only the three `max-code-point-*` tests have any), the same for
+  both checkers. Files that other tests include and the `.smt2` reference
+  files are run on their own too; the checkers must agree on those as
+  well. `tests/smtlib/` holds cvc5 inputs and is skipped. Today: 279
+  cases.
 - **cvc5 proofs** (`--corpus`, repeatable): the `proofs/*.cpc` files of a
   corpus made by `gen-proofs`, named `<corpus directory>/<file>`, for example
   `corpus/regress0__uf__cnf_abc.cpc`. Today: 400 cases, plus 43 in the corpus
