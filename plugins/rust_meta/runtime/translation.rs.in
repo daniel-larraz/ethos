@@ -1,0 +1,34 @@
+// The entry points of checking, to be called on the checker's stack (see
+// front.rs): they call generated functions, and nothing generated calls
+// them, so the generator puts them after all the generated functions.
+impl Store {
+    /// Check the entire proof state machine, including typing, assumptions,
+    /// step-pop, premise lookup and the final closed refutation test. To be
+    /// called on the checker's stack: see `Store::check_refutation`.
+    pub(crate) fn check_refutation_inner(&mut self, assumptions: Term, commands: Term) -> CheckResult<bool> {
+        self.calls = 0;
+        let answer = generated::@$eo_checker_is_refutation@(self, assumptions, commands)?;
+        self.is_native_true(answer)
+    }
+    /// The verdict on a proof. To be called on the checker's stack: see
+    /// `Store::check_proof`.
+    pub(crate) fn check_proof_inner(&mut self, assumptions: Term, commands: Term) -> CheckResult<Verdict> {
+        if !self.check_refutation_inner(assumptions, commands)? {
+            return Ok(Verdict::Incorrect);
+        }
+        // The side conditions are compiled from Eunoia like the checker is:
+        // they are $eo_translatable_proof of
+        // plugins/model_smt/translation_checks.eo, whose per-rule cases are
+        // what the input's semantics says with `define-rule ... :args`. A
+        // result that is not true, a stuck one included, is not a proof of
+        // the translated formula.
+        if !self.translatable(assumptions, commands)? {
+            return Ok(Verdict::Incomplete);
+        }
+        Ok(Verdict::Correct)
+    }
+
+    fn translatable(&mut self, assumptions: Term, commands: Term) -> CheckResult<bool> {
+        @TRANSLATABLE@
+    }
+}

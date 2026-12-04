@@ -1,7 +1,7 @@
 module
 
-public import $EO_CALC$.LogosTerm
-import all $EO_CALC$.LogosTerm
+public import $EO_CALC$.LogosTermOrder
+import all $EO_CALC$.LogosTermOrder
 public import $EO_CALC$.SmtEval
 import all $EO_CALC$.SmtEval
 
@@ -28,6 +28,8 @@ abbrev __eo_ite (x1 : Term) (x2 : Term) (x3 : Term) : Term :=
     (native_ite (native_teq x1 (Term.Boolean false))
       x3
       Term.Stuck))
+
+$LEAN_EO_MK_STRICT$
 
 /- Proofs -/
 inductive Proof : Type where

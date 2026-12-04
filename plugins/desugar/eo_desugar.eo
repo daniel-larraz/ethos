@@ -174,9 +174,8 @@ $EO_LITERAL_TYPE_DECL$
 (define $eo_list_concat
   ((T Type :implicit) (U Type :implicit) (V Type :implicit)
    (f (-> T V V)) (a U) (b U))
-  (eo::requires ($eo_is_list f a) true
-  (eo::requires ($eo_is_list f b) true
-    ($eo_list_concat_rec a b))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    ($eo_list_concat_rec a b)))
 
 ;;; $eo_list_nth
 
@@ -340,7 +339,8 @@ $EO_LITERAL_TYPE_DECL$
    (f (-> T U V)) (a W1) (b W2))
   (eo::define ((ea ($eo_get_elements f a)))
   (eo::define ((eb ($eo_get_elements f b)))
-    ($eo_list_minclude_rec ea eb true))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    ($eo_list_minclude_rec ea eb true)))))
 
 ;;; $eo_list_meq
 
@@ -352,7 +352,8 @@ $EO_LITERAL_TYPE_DECL$
    (f (-> T U V)) (a W1) (b W2))
   (eo::define ((ea ($eo_get_elements f a)))
   (eo::define ((eb ($eo_get_elements f b)))
-    (eo::and ($eo_list_minclude_rec ea eb true) ($eo_list_minclude_rec eb ea true)))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    (eo::and ($eo_list_minclude_rec ea eb true) ($eo_list_minclude_rec eb ea true))))))
 
 ;;; $eo_list_diff
 
@@ -373,9 +374,8 @@ $EO_LITERAL_TYPE_DECL$
 (define $eo_list_diff
   ((T Type :implicit) (V Type :implicit)
    (f (-> T V V)) (a V) (b V))
-  (eo::requires ($eo_is_list f a) true
-  (eo::requires ($eo_is_list f b) true
-    ($eo_list_diff_rec a b))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    ($eo_list_diff_rec a b)))
 
 ;;; $eo_list_inter
 
@@ -396,9 +396,8 @@ $EO_LITERAL_TYPE_DECL$
 (define $eo_list_inter
   ((T Type :implicit) (V Type :implicit)
    (f (-> T V V)) (a V) (b V))
-  (eo::requires ($eo_is_list f a) true
-  (eo::requires ($eo_is_list f b) true
-    ($eo_list_inter_rec a b))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    ($eo_list_inter_rec a b)))
 
 ;;; $eo_list_singleton_elim
 
@@ -450,9 +449,10 @@ $EO_LITERAL_TYPE_DECL$
   :signature ((-> T U V) T $eo_Numeral) V
   (
   (($eo_list_repeat f a ($eot_numeral i))
-    ($native_ite ($native_zlt i $native_z_zero)
-      $eot_stuck
-      ($eo_list_repeat_rec f a ($native_z_to_n i))))
+    ; the count must be a 32-bit numeral, i.e. in [0, 2^32)
+    ($native_ite ($native_z_fits_u32 i)
+      ($eo_list_repeat_rec f a ($native_z_to_n i))
+      $eot_stuck))
   )
 )
 
@@ -658,6 +658,11 @@ $EO_IS_CLOSED_UOP_CASES$
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; checker
 
 $EO_CHECKER$
+
+; The translation side conditions of a proof are written over both the
+; checker's commands and the model's translation, so they are included here,
+; after both, when the model is; see plugins/model_smt/translation_checks.eo.
+(echo "include translation_checks")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; vc
 

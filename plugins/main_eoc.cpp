@@ -36,6 +36,7 @@
 #include "desugar/desugar.h"
 #include "lean_meta/lean_meta_reduce.h"
 #include "model_smt/model_smt.h"
+#include "rust_meta/rust_meta_reduce.h"
 #include "smt_meta/smt_meta_reduce.h"
 #include "trim_defs/trim_defs.h"
 
@@ -85,6 +86,10 @@ std::unique_ptr<Plugin> createPlugin(const std::string& name,
     return std::make_unique<LeanMetaReduce>(
         s, generateParser, leanConfigFile);
   }
+  if (name == "rust-meta")
+  {
+    return std::make_unique<RustMetaReduce>(s);
+  }
   if (name == "trim-defs")
   {
     return std::make_unique<TrimDefs>(s);
@@ -101,7 +106,7 @@ std::unique_ptr<Plugin> createPlugin(const std::string& name,
   }
   EO_FATAL() << "Error: unknown plugin \"" << name
              << "\" (available: desugar, desugar-vc, smt-meta, "
-                "smt-meta-sygus, lean-meta, trim-defs, model-smt)";
+                "smt-meta-sygus, lean-meta, rust-meta, trim-defs, model-smt)";
   return nullptr;
 }
 
@@ -165,6 +170,23 @@ int main(int argc, char* argv[])
       leanConfigFile = arg.substr(14);
       continue;
     }
+    if (arg.compare(0, 17, "--max-code-point=") == 0)
+    {
+      // The maximum code point. It decides which escape sequences of the
+      // input's string literals are valid and what ground literal operators
+      // such as eo::to_str evaluate to, so every stage of a pipeline is to be
+      // given the same one. eo::max_code_point itself is left symbolic by
+      // every plugin (see below), and the backends define it as this value.
+      std::string val = arg.substr(17);
+      if (!opts.setMaxCodePoint(val))
+      {
+        EO_FATAL() << "Error: invalid value for --max-code-point: \"" << val
+                   << "\", must be between " << String::minMaxCodePoint()
+                   << " and " << String::maxMaxCodePoint() << " (0x"
+                   << std::hex << String::maxMaxCodePoint() << ")";
+      }
+      continue;
+    }
     bool isInclude = (arg.compare(0, 10, "--include=") == 0);
     if (isInclude || arg.compare(0, 12, "--reference=") == 0)
     {
@@ -226,9 +248,10 @@ int main(int argc, char* argv[])
   {
     EO_FATAL() << "Error: no input specified.";
   }
-  if (!generateParser && pluginName != "lean-meta")
+  if (!generateParser && pluginName != "lean-meta" && pluginName != "rust-meta")
   {
-    EO_FATAL() << "Error: --no-parser requires --plugin.lean-meta";
+    EO_FATAL() << "Error: --no-parser requires --plugin.lean-meta or "
+                  "--plugin.rust-meta";
   }
   if (!defsFile.empty() && pluginName != "model-smt")
   {
@@ -242,6 +265,11 @@ int main(int argc, char* argv[])
   {
     EO_FATAL() << "Error: --lean-config requires --plugin.lean-meta";
   }
+  // A compiled signature refers to the maximum code point rather than to the
+  // value it has here, so that what it compiles to is what says the maximum.
+  // Each plugin hence sees eo::max_code_point as a constant of its own, which
+  // does not evaluate.
+  opts.d_symbolicMaxCodePoint = !pluginName.empty();
   // options are finalized, now initialize the state and the plugin
   Stats stats;
   State s(opts, stats);

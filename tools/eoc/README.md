@@ -31,6 +31,11 @@ account of the language supported by the checker.
 
 ## Any calculus, several targets
 
+The `rust` command emits a standalone safe-Rust checker for Pathos, including
+the checking loop and builtin runtime, without a proof parser. See the
+[Rust backend](../../plugins/rust_meta/README.md) for generation, integration
+and the boundary of the planned Logos verification.
+
 A run names the signature to compile and, separately, what its symbols mean.
 The local regressions compile `tests/Booleans-rules.eo` and
 `tools/eoc/test/nary-nil.eo` using the small `test/semantics.eos` fixture.
@@ -46,6 +51,7 @@ description of what its symbols mean:
 | Target | What it produces | Command |
 | --- | --- | --- |
 | **Lean** | a proof checker for the calculus, its term language, and one lemma per proof rule | `driver.py lean` |
+| **Rust** | a standalone parser-free checker, builtin runtime and constructor/function manifests for Pathos | `driver.py rust` |
 | **SMT-LIB** | a verification condition per proof rule; a solver that refutes it has shown the rule sound | `driver.py vc` |
 | **SyGuS** | a synthesis query per proof rule, which searches for a counterexample to it | `driver.py vc --sygus` |
 
@@ -248,6 +254,54 @@ which is what drops what they name; a rule among them is also left out of
 literally: the compiler neither checks that a name exists nor computes a
 dependency closure, so every declaration that goes with an omitted one says so
 for itself.
+
+## What a proof rule asks of its arguments
+
+A refutation the checker accepts says something of the SMT-LIB formula its
+assumptions translate to only if what the proof says translates as well: each
+assumption it pushes, and each argument of each step. What a rule asks of an
+argument is first what the argument's type says, as the rule declares it:
+
+| The argument is | so it is a | which asks that it be |
+|---|---|---|
+| of type `@List` | `list` | an EO list of terms that each have a translation |
+| of type `Type` | `type` | a type that translates to a well-formed SMT-LIB type |
+| anything else | `term` | a term that has a translation |
+
+So `chain_resolution`, which declares `(pols @List) (lits @List)` and says
+`:args (pols lits)`, asks `list list`, and `exists_string_length`, whose `:args`
+are `((Seq U) n id)`, asks `type term term`. A rule that asks something no type
+says, which is what its proof of soundness needs rather than what it is given,
+says so on `define-rule`, one kind to each of its arguments and in order:
+
+```lisp
+(define-rule seq-nth-unit :args (wf_elem))
+(define-rule distinct-binary-elim :args (wf_term term))
+```
+
+A kind `k` is the program `$eo_translatable_k` of
+[`plugins/model_smt/translation_checks.eo`](../../plugins/model_smt/translation_checks.eo),
+which defines `term`, `list`, `type`, `wf_term` and `wf_elem`; a kind is added
+by adding a program there that takes one argument of any type to a
+`$native_Bool`. The desugar stage writes the kinds each rule's types say beside
+its declaration (`; $eoc-rule-arg-kinds <rule> <kind>...`), and the compiler
+writes those `:args` says into the head of the generated signature
+(`; $eoc-rule-args <rule> <kind>...`). `translation_checks` in the driver
+takes `:args` over the types, compiles a pair of cases of
+`$eo_translatable_rule_args` for each rule that asks more of some argument than
+a `term`, and splices the template in after the checker, where the desugar
+stage leaves `(echo "include translation_checks")`, since the checks are over
+both the checker's commands and the model's translation. A rule with such a
+case that is given another number of arguments fails, and `:args` that gives a
+rule another number of kinds than it takes arguments is an error. A rule whose
+arguments are all a `term` has no case: it asks of each argument, whatever
+their number, that it be one.
+
+The entry point is `$eo_translatable_proof`, over the arguments of
+`$eo_checker_is_refutation`. The rust-meta backend calls it from
+`check_proof`, and the lean-meta backend writes these definitions to
+`CmdTranslation.lean`, which imports both `Logos.lean` and `SmtTranslate.lean`.
+A run that trims the signature to some rules leaves the checks out.
 
 ## Why the generated Lean terminates
 
@@ -614,6 +668,7 @@ tools/eoc/out/
   lean/
     Logos.lean
     LogosTerm.lean
+    LogosTermOrder.lean
     Parser.lean
     SmtEval.lean
     SmtReal.lean
@@ -644,6 +699,9 @@ The SMT-LIB modules are split so that the checker can be built without the
 model semantics. `SmtSyntax` declares types, terms and the datatypes they are
 built over; `SmtTyping` holds typing and well-formedness; `SmtTranslate` holds
 the translation from Eunoia to SMT-LIB. None of them names a value or a model.
+The translation is trusted, so it is defined without the `eo::` operators,
+which belong to the checker. For example, `SmtTranslate` imports `LogosTerm`
+but not `LogosTermOrder`, which defines the order on Eunoia terms (`eo::cmp`).
 `SmtReal`, `SmtModelDefs`, `SmtValueOrder` and `SmtModel` hold values and the
 model semantics, and `Spec` joins the translation to satisfiability. A value of
 sort `Real` is one of Mathlib's real numbers, whereas a term holds a rational,
@@ -735,6 +793,21 @@ python3 tools/eoc/driver.py batch --build-dir build-eoc --semantics <logos>/inst
 rule and input semantics configuration. The CLI definitions in `driver.py`
 are the source for option names; this reference is not mechanically compared
 with `--help`.
+
+### `rust`
+
+Compile the whole signature to a standalone Rust crate under the final output
+directory's `rust/` subdirectory:
+
+```bash
+python3 tools/eoc/driver.py rust --build-dir build-eoc --semantics SEMANTICS INPUT
+```
+
+This includes the checker loop and preserves builtin evaluation as Rust
+operations. It needs no solver. Without `--semantics`, only derivability is
+checked and an accepted refutation has the `Incomplete` Logos verdict. See
+the [backend documentation](../../plugins/rust_meta/README.md) for the API,
+CPC configuration and verification boundary.
 
 ### `vc`
 
