@@ -154,6 +154,12 @@ not run under the option sets.
   spans the theories rather than taking the first directory in full.
 - It writes `MANIFEST.json`, which records the cvc5 version, the revision and
   the benchmark behind each proof.
+- It records, for a proof that Ethos checks only with options of its own, those
+  options, as cvc5's tester gives them (`ethos_args` in `MANIFEST.json`, and a
+  `; ethos args:` line in the proof's header), and `run` gives them to both
+  binaries before the proof. Today that is `--max-code-point=N-1` for a
+  benchmark that cvc5 runs with `--strings-alpha-card=N` (cvc5/cvc5#13193), on
+  its command line or by `set-option`.
 
 Two things to watch out for:
 
