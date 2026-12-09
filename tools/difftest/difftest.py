@@ -378,6 +378,34 @@ class Case:
     stdin: Path = None  # file to read standard input from (default: empty)
 
 
+_signature_args = {}
+
+
+def signature_args(binary):
+    """The options with which `binary` reads a signature (*.eo) given as
+    its input file: `--parse-signature` where its --help names that option
+    (Ethos since cvc5/ethos#319, which rejects a *.eo input without it),
+    and none before. The reference decides, for both binaries."""
+    binary = str(binary)
+    if binary not in _signature_args:
+        try:
+            out = subprocess.run([binary, "--help"], capture_output=True,
+                                 timeout=60).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = b""
+        _signature_args[binary] = \
+            ["--parse-signature"] if b"--parse-signature" in out else []
+    return _signature_args[binary]
+
+
+def with_signature_args(args, path, sig_args):
+    """`args`, a run of the input `path`, with `sig_args` in front when the
+    input is a signature (*.eo) and they are not there yet."""
+    if Path(path).suffix != ".eo" or all(a in args for a in sig_args):
+        return list(args)
+    return [*sig_args, *args]
+
+
 def cmake_test_options(tests_dir):
     """The options tests/CMakeLists.txt runs a regression with, by file name:
     those of `ethos_test_opts(<file> <option>...)`, and the `-DTEST_ARGS=`
@@ -404,11 +432,13 @@ def cmake_test_options(tests_dir):
 
 def regression_cases(tests_dir):
     """Every top-level .eo and .smt2 file of Ethos's tests/ directory, and
-    the top-level .cpc files that tests/CMakeLists.txt runs.
+    the top-level .cpc and .pf files that tests/CMakeLists.txt runs.
 
     Run the way tests/CMakeLists.txt runs them: absolute path, working
     directory = repository root, and the options CMakeLists.txt gives the
     file, if any (cmake_test_options), before it; both checkers get them.
+    Where CMakeLists.txt gives every *.eo file --parse-signature (its macro
+    ethos_sig_opt, since cvc5/ethos#319), so does this.
     Files that are only included by other tests are run on their own too;
     the two checkers must agree on those as well. tests/smtlib holds cvc5
     inputs and is skipped.
@@ -416,17 +446,18 @@ def regression_cases(tests_dir):
     tests_dir = tests_dir.resolve()
     options = cmake_test_options(tests_dir)
     cmake = tests_dir / "CMakeLists.txt"
-    named = set(re.findall(r"[\w.+-]+\.cpc\b", cmake.read_text(encoding="utf-8"))) \
-        if cmake.is_file() else set()
+    cmake_text = cmake.read_text(encoding="utf-8") if cmake.is_file() else ""
+    named = set(re.findall(r"[\w.+-]+\.(?:cpc|pf)\b", cmake_text))
+    sig_args = ["--parse-signature"] if "ethos_sig_opt" in cmake_text else []
     files = sorted(
         p for p in tests_dir.iterdir()
         if p.is_file() and (p.suffix in (".eo", ".smt2")
-                            or (p.suffix == ".cpc" and p.name in named))
+                            or (p.suffix in (".cpc", ".pf") and p.name in named))
     )
     return [
         Case(
             name=f"tests/{p.name}",
-            args=[*options.get(p.name, []), str(p)],
+            args=with_signature_args([*options.get(p.name, []), str(p)], p, sig_args),
             cwd=str(tests_dir.parent),
             path=p,
             root=tests_dir,
@@ -516,8 +547,12 @@ CLI_CASES = [
 ]
 
 
-def cli_cases():
-    """The command-line cases of CLI_CASES, named cli/<name>."""
+def cli_cases(ref_bin):
+    """The command-line cases of CLI_CASES, named cli/<name>, and, where
+    the reference has --parse-signature, signature-only with it
+    (signature-only itself is the error without it)."""
+    extra = [("signature-only-parse-signature", [*sig, "sig.eo"], None)
+             for sig in [signature_args(ref_bin)] if sig]
     return [
         Case(
             name=f"cli/{name}",
@@ -527,16 +562,17 @@ def cli_cases():
             root=CLI_DIR,
             stdin=CLI_DIR / stdin if stdin else None,
         )
-        for name, args, stdin in CLI_CASES
+        for name, args, stdin in [*CLI_CASES, *extra]
     ]
 
 
-def bignum_cases(work):
+def bignum_cases(work, sig_args=()):
     """The large-number cases of bignum.py, generated into <work>/bignum
     and named bignum/<file>."""
     import bignum
     return [
-        Case(name=f"bignum/{p.name}", args=[str(p)], cwd=str(p.parent),
+        Case(name=f"bignum/{p.name}",
+             args=with_signature_args([str(p)], p, sig_args), cwd=str(p.parent),
              path=p, root=p.parent)
         for p in bignum.generate(Path(work) / "bignum")
     ]
@@ -769,9 +805,9 @@ def cmd_run(args):
     option_sets += [shlex.split(o) for o in args.options or []]
     cases = [with_options(c, opts) for c in cases for opts in option_sets]
     if args.cli:
-        cases += cli_cases()   # not run under the option sets
+        cases += cli_cases(ref_bin)   # not run under the option sets
     if args.bignum:
-        cases += bignum_cases(DEFAULT_WORK)   # nor these
+        cases += bignum_cases(DEFAULT_WORK, signature_args(ref_bin))   # nor these
     if args.filter:
         rx = re.compile(args.filter)
         cases = [c for c in cases if rx.search(c.name)]

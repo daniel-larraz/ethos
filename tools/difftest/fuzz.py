@@ -349,7 +349,8 @@ class Fuzzer:
                             if "--no-print-dag" not in o]
 
     def run_pair(self, path, cwd, options):
-        a = [*options, str(path)]
+        a = self.dt.with_signature_args([*options, str(path)], path,
+                                        self.dt.signature_args(self.args.ref))
         ref = self.dt.run_binary(self.args.ref, a, str(cwd), self.args.timeout,
                                  memory_mb=getattr(self.args, "memory", None))
         cand = self.dt.run_binary(self.args.cand, a, str(cwd), self.args.timeout,
@@ -510,7 +511,9 @@ def _run_finding(dt, args, ctx, d, info, which):
     fdir, cwd = ctx[info["context"]]
     path = fdir / f"fuzz-w0{info['suffix']}"
     shutil.copyfile(d / f"input{info['suffix']}", path)
-    a = [*info["options"], str(path)]
+    a = dt.with_signature_args([*info["options"], str(path)], path,
+                               dt.signature_args(Path(getattr(args, "ref", None)
+                                                      or which[0]).resolve()))
     runs = [dt.run_binary(Path(b).resolve(), a, str(cwd), args.timeout) for b in which]
     return runs, path
 
