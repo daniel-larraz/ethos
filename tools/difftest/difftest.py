@@ -628,6 +628,11 @@ class RefCache:
     directory to start again."""
 
     def __init__(self, path):
+        if path and path.exists() and not path.is_dir():
+            # Most likely the single-file cache of an older harness.
+            print(f"warning: {path} is a file, not a cache directory (an older "
+                  f"harness's cache?); running without a cache", file=sys.stderr)
+            path = None
         self.path = path
 
     def entry(self, key):
