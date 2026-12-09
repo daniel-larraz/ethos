@@ -94,7 +94,11 @@ non-default value, one at a time, and once with all of them together:
 define-fun option: `--reference-define-fun=ho` and
 `--reference-define-fun=macro` where its `--help` names
 `--reference-define-fun=X` (cvc5/ethos#322), `--reference-define-fun-ho`
-before. (Together, the last value given is the one used.)
+before. (Together, the last value given is the one used.) The set of all
+of them together leaves out `--no-print-dag`: combined with the others, an
+error message can be gigabytes long without dags (1.8 GB on the corpus's
+`regress1__auflia__bug330` with `--normalize-num`), and Ethos takes longer
+than any timeout to print it.
 
 That is eleven runs per case (ten before #322).
 

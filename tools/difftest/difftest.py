@@ -489,14 +489,18 @@ def ethos_option_sets(ref_bin):
     _NON_DEFAULT_OPTIONS and the non-default values of the reference's
     define-fun option, `--reference-define-fun=ho` and `=macro` (since
     cvc5/ethos#322) or `--reference-define-fun-ho` (before), one at a time
-    and then all together (where the last value given is the one used)."""
+    and then all together (where the last value given is the one used),
+    except --no-print-dag: with the others, an error message can be
+    gigabytes long without dags (1.8 GB on the corpus's
+    regress1__auflia__bug330 with --normalize-num), which Ethos takes
+    longer than any timeout to print (the fuzzer leaves it out too)."""
     help_text = binary_help(ref_bin)
     options = list(_NON_DEFAULT_OPTIONS)
     if "--reference-define-fun=X" in help_text:
         options += ["--reference-define-fun=ho", "--reference-define-fun=macro"]
     elif "--reference-define-fun-ho" in help_text:
         options.append("--reference-define-fun-ho")
-    return [[o] for o in options] + [options]
+    return [[o] for o in options] + [[o for o in options if o != "--no-print-dag"]]
 
 # The statistics options (--stats-option-sets); see normalize_stats for what
 # of their output is compared.
