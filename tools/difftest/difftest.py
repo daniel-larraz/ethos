@@ -378,7 +378,20 @@ class Case:
     stdin: Path = None  # file to read standard input from (default: empty)
 
 
-_signature_args = {}
+_help = {}
+
+
+def binary_help(binary):
+    """What `binary --help` prints, to tell which options it has."""
+    binary = str(binary)
+    if binary not in _help:
+        try:
+            _help[binary] = subprocess.run(
+                [binary, "--help"], capture_output=True, timeout=60
+            ).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError):
+            _help[binary] = ""
+    return _help[binary]
 
 
 def signature_args(binary):
@@ -386,16 +399,7 @@ def signature_args(binary):
     its input file: `--parse-signature` where its --help names that option
     (Ethos since cvc5/ethos#319, which rejects a *.eo input without it),
     and none before. The reference decides, for both binaries."""
-    binary = str(binary)
-    if binary not in _signature_args:
-        try:
-            out = subprocess.run([binary, "--help"], capture_output=True,
-                                 timeout=60).stdout
-        except (OSError, subprocess.SubprocessError):
-            out = b""
-        _signature_args[binary] = \
-            ["--parse-signature"] if b"--parse-signature" in out else []
-    return _signature_args[binary]
+    return ["--parse-signature"] if "--parse-signature" in binary_help(binary) else []
 
 
 def with_signature_args(args, path, sig_args):
@@ -477,9 +481,22 @@ _NON_DEFAULT_OPTIONS = [
     "--no-normalize-hex",
     "--normalize-num",
     "--require-proof-of-false",
-    "--reference-define-fun",
 ]
-ETHOS_OPTION_SETS = [[o] for o in _NON_DEFAULT_OPTIONS] + [_NON_DEFAULT_OPTIONS]
+
+
+def ethos_option_sets(ref_bin):
+    """The option sets of --all-option-sets, for the reference `ref_bin`:
+    _NON_DEFAULT_OPTIONS and the non-default values of the reference's
+    define-fun option, `--reference-define-fun=ho` and `=macro` (since
+    cvc5/ethos#322) or `--reference-define-fun-ho` (before), one at a time
+    and then all together (where the last value given is the one used)."""
+    help_text = binary_help(ref_bin)
+    options = list(_NON_DEFAULT_OPTIONS)
+    if "--reference-define-fun=X" in help_text:
+        options += ["--reference-define-fun=ho", "--reference-define-fun=macro"]
+    elif "--reference-define-fun-ho" in help_text:
+        options.append("--reference-define-fun-ho")
+    return [[o] for o in options] + [options]
 
 # The statistics options (--stats-option-sets); see normalize_stats for what
 # of their output is compared.
@@ -553,6 +570,12 @@ def cli_cases(ref_bin):
     (signature-only itself is the error without it)."""
     extra = [("signature-only-parse-signature", [*sig, "sig.eo"], None)
              for sig in [signature_args(ref_bin)] if sig]
+    # The reference's define-fun option, with each non-default value
+    # (cli/reference-define-fun is the option of older Ethos, unknown now).
+    extra += [(f"reference-define-fun{o[len('--reference-define-fun'):]}",
+               ["--include=ref-sig.eo", o, "--reference=ref.smt2", "ref-proof.cpc"], None)
+              for [o] in ethos_option_sets(ref_bin)[:-1]
+              if o.startswith("--reference-define-fun")]
     return [
         Case(
             name=f"cli/{name}",
@@ -799,7 +822,7 @@ def cmd_run(args):
         cases += corpus_cases(Path(corpus))
     option_sets = [[]]
     if args.all_option_sets:
-        option_sets += ETHOS_OPTION_SETS
+        option_sets += ethos_option_sets(ref_bin)
     if args.stats_option_sets:
         option_sets += STATS_OPTION_SETS
     option_sets += [shlex.split(o) for o in args.options or []]
@@ -1261,8 +1284,8 @@ def main():
                    help="also run every case with these options, e.g. "
                         "'--no-print-dag' (repeatable)")
     p.add_argument("--all-option-sets", action="store_true",
-                   help="also run every case with each option set in "
-                        "ETHOS_OPTION_SETS")
+                   help="also run every case with each option set of "
+                        "ethos_option_sets (README, \"Option variants\")")
     p.add_argument("--stats-option-sets", action="store_true",
                    help="also run every case with each option set in "
                         "STATS_OPTION_SETS")

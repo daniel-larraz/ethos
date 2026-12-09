@@ -345,7 +345,7 @@ class Fuzzer:
         self.runs = self.agree = self.both_timeout = 0
         # --no-print-dag is left out: it can make a single error message
         # gigabytes long (see the harness README, test 3).
-        self.option_sets = [o for o in dt.ETHOS_OPTION_SETS
+        self.option_sets = [o for o in dt.ethos_option_sets(args.ref)
                             if "--no-print-dag" not in o]
 
     def run_pair(self, path, cwd, options):

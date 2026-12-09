@@ -86,13 +86,21 @@ deliberately: it defines what "the same" means.
 
 By default every case runs once, with Ethos's default options.
 `--all-option-sets` also runs every case with each option set to its
-non-default value, one at a time, and once with all eight together:
+non-default value, one at a time, and once with all of them together:
 
 `--no-parse-let`, `--no-print-dag`, `--no-rule-sym-table`,
 `--no-normalize-dec`, `--no-normalize-hex`, `--normalize-num`,
-`--require-proof-of-false`, `--reference-define-fun`
+`--require-proof-of-false`, and the non-default values of the reference's
+define-fun option: `--reference-define-fun=ho` and
+`--reference-define-fun=macro` where its `--help` names
+`--reference-define-fun=X` (cvc5/ethos#322), `--reference-define-fun-ho`
+before. (Together, the last value given is the one used.)
 
-That is ten runs per case. `--options '<opts>'` (repeatable) adds a set of
+That is eleven runs per case (ten before #322).
+
+A `*.eo` input file is run with `--parse-signature` where the reference
+has that option (cvc5/ethos#319, after which Ethos reads a `*.eo` input only
+with it), as `tests/CMakeLists.txt` runs its `*.eo` regressions. `--options '<opts>'` (repeatable) adds a set of
 your own. `--cand-options '<opts>'` (repeatable) gives options to the
 candidate only, before every case's arguments, for options Ethos does not
 have; the reference runs as usual. A variant's name ends in ` [<options>]`, for example
