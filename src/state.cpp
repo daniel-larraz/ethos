@@ -27,10 +27,11 @@ Options::Options()
   d_statsCompact = false;
   d_ruleSymTable = true;
   d_requireProofOfFalse = false;
+  d_parseSignature = false;
   d_normalizeDecimal = true;
   d_normalizeHexadecimal = true;
   d_normalizeNumeral = false;
-  d_referenceDefineFunHo = false;
+  d_referenceDefineFun = ReferenceDefineFun::QUANT;
   d_maxCodePoint = String::defaultMaxCodePoint();
   d_symbolicMaxCodePoint = false;
 }
@@ -96,6 +97,10 @@ bool Options::setOption(const std::string& key, bool val)
   {
     d_requireProofOfFalse = val;
   }
+  else if (key == "parse-signature")
+  {
+    d_parseSignature = val;
+  }
   else if (key == "normalize-dec")
   {
     d_normalizeDecimal = val;
@@ -108,15 +113,41 @@ bool Options::setOption(const std::string& key, bool val)
   {
     d_normalizeHexadecimal = val;
   }
-  else if (key == "reference-define-fun-ho")
-  {
-    d_referenceDefineFunHo = val;
-  }
   else
   {
     return false;
   }
   Trace("options") << "setOption(\"" << key << "\", " << val << ")"
+                   << std::endl;
+  return true;
+}
+
+bool Options::setOptionValue(const std::string& key, const std::string& val)
+{
+  if (key == "reference-define-fun")
+  {
+    if (val == "quant")
+    {
+      d_referenceDefineFun = ReferenceDefineFun::QUANT;
+    }
+    else if (val == "ho")
+    {
+      d_referenceDefineFun = ReferenceDefineFun::HO;
+    }
+    else if (val == "macro")
+    {
+      d_referenceDefineFun = ReferenceDefineFun::MACRO;
+    }
+    else
+    {
+      return false;
+    }
+  }
+  else
+  {
+    return false;
+  }
+  Trace("options") << "setOptionValue(\"" << key << "\", \"" << val << "\")"
                    << std::endl;
   return true;
 }

@@ -51,6 +51,8 @@ The `<file>` passed to Ethos on the command line, when provided, is either:
 - A file containing a proof.
 
 Any file with extension that is not `.eo` is assumed to be the latter.
+A `.eo` file is read only when the option `--parse-signature` is given, e.g. `ethos --parse-signature Booleans.eo`, and is otherwise rejected with an error.
+This avoids confusing a proof with a signature, which are parsed differently; proof files should not be given the extension `.eo` (the regressions of Ethos use `.pf`, for example).
 Proof files may either define the symbols they use directly or refer to a Eunoia file that defines them via an `include` command or by using the command line option `--include=X`.
 Complete details on the categories of files accepted by Ethos are described later in this document [here](#full-syntax).
 
@@ -2115,12 +2117,19 @@ When Ethos encounters a command of the form `(reference <string>)`, the checker 
 
 In particular, when the command `(reference "file.smt2")` is read, Ethos will parse `file.smt2`.
 The declaration commands in this file will be treated as normal, that is, they will populate the symbol table of Ethos as they normally would if they were to appear in an `*.eo` input.
-The commands `define-fun` and `define-const` in reference files are interpreted as reference assertions that define the symbol.
+Unless the option `reference-define-fun` is set to `macro` (see below), the commands `define-fun` and `define-const` in reference files are interpreted as reference assertions that define the symbol.
 A definition without parameters, i.e. `(define-fun c () T t)` or `(define-const c T t)`, is the reference assertion `(= c t)`.
-A definition with parameters `(define-fun f ((x1 T1) ... (xn Tn)) T t)` is by default the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`, and is instead the higher-order equality `(= f (lambda (x1 ... xn) t))` if the option `reference-define-fun-ho` is enabled.
+A definition with parameters `(define-fun f ((x1 T1) ... (xn Tn)) T t)` is by default the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`, and is instead the higher-order equality `(= f (lambda (x1 ... xn) t))` if the option `reference-define-fun` is set to `ho`.
 Here, `x1 ... xn` are bound (object-level) variables, i.e. `(eo::var "x1" T1) ... (eo::var "xn" Tn)`, and the body `t` is as written.
 This requires the signature to define `=` and, for definitions with parameters, `forall` (respectively `lambda`) as a binder.
-Note that defined symbols are not expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `(f a)`.
+Note that, unless the option `reference-define-fun` is set to `macro`, defined symbols are not expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `(f a)`.
+If the option `reference-define-fun` is set to `macro`, `define-fun` and `define-const` in reference files are instead macros, which are not reference assertions, and which are expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `t` where `x1` is replaced by `a`.
+Like `let`, this expansion does not rename the variables bound in `t`.
+Hence, it is an error if a variable free in an argument is bound in `t` by a binder in whose scope the corresponding parameter occurs, since the variable would be captured.
+For example, given `(define-fun P ((y Int)) Bool (exists ((x Int)) (distinct x y)))`, the term `(forall ((x Int)) (P x))` is an error, whereas `(forall ((z Int)) (P z))` is the term `(forall ((z Int)) (exists ((x Int)) (distinct x z)))`.
+This check is conservative: applications of a `:let-binder` in `t` are considered to bind all variables in their list of bindings, and the variables bound by applications of a `:let-binder` in an argument are considered to be free in it.
+Furthermore, a function defined this way may only be used as the head of an application to one argument per parameter, e.g. passing `f` as an argument, as in `(set.map f s)`, is an error. This is since `f` would otherwise remain unexpanded, and could be applied in the remainder of the file without the above check.
+For the same reason, the name of a function defined this way may not be the name of another symbol, e.g. one declared before or after it, or a variable bound in its scope.
 The commands of the form `(assert F)` will add `F` to a set of formulas we will refer to as the _reference assertions_.
 The commands of the form `(check-sat-assuming (F1 ... Fn))` will likewise add `F1 ... Fn` to the reference assertions, since these formulas are part of the query that was checked.
 The commands `(reset-assertions)` and `(reset)` discard all reference assertions collected so far.
@@ -2197,6 +2206,7 @@ The Ethos command line interface can be invoked by `ethos <option>* <file>` wher
 - `--include=X`: includes the file specified by `X`.
 - `--no-print-dag`: do not dagify the output of terms in error messages and trace messages.
 - `--no-rule-sym-table`: do not use a separate symbol table for proof rules and declared terms.
+- `--parse-signature`: allow the file given on the command line to be a signature file (`*.eo`). Without this option, such a file is rejected.
 - `--max-code-point=X`: sets the maximum code point of string characters to `X`, which is a decimal numeral or a hexadecimal numeral prefixed by `0x` between `127` and `1114111` (`0x10FFFF`). The default is `196607` (`0x2FFFF`), as specified by SMT-LIB version 2.6. This impacts which escape sequences in string literals are valid, the evaluation of `eo::to_str`, and the value of `eo::max_code_point`. Unlike most options, it cannot be set via `set-option`.
 - `--reference=X`: includes the file specified by `X` as a reference file.
 - `--require-proof-of-false`: require the last proof step to prove `false` at assumption level zero.
@@ -2214,12 +2224,16 @@ They do not impact how signature files (*.eo) are parsed:
 - `--no-normalize-dec`: do not treat decimal literals as syntax sugar for rational literals.
 - `--no-normalize-hex`: do not treat hexadecimal literals as syntax sugar for binary literals.
 - `--no-parse-let`: do not treat `let` in reference files as a builtin symbol for specifying a macro. Note that `let` is never supported in proofs, which should use `define` instead.
-- `--reference-define-fun-ho`: in reference files, interpret a `define-fun` with parameters as the higher-order equality `(= f (lambda (x1 ... xn) t))` instead of the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
+- `--reference-define-fun=X`: how `define-fun` and `define-const` in reference files are interpreted, where `X` is one of:
+  - `quant` (default): as reference assertions, where a `define-fun` with parameters is the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
+  - `ho`: as reference assertions, where a `define-fun` with parameters is the higher-order equality `(= f (lambda (x1 ... xn) t))`.
+  - `macro`: as macros that are expanded in the remainder of the file, instead of as reference assertions. An expansion that would capture a variable is an error, as is a use of a defined function other than as the head of an application to one argument per parameter.
 
 Most of the above options can also be set via `set-option` commands within proofs or Eunoia scripts.
 For example, the command `(set-option :normalize-num true)` tells Ethos to normalize numerals always.
 Further note that option names in this interface should exclude `no-`, which is equivalent to setting the value of the option to false.
 As another example, `(set-option :normalize-dec false)` is equivalent to the command line option `--no-normalize-dec`.
+An option with a value is set by giving the value as a symbol, e.g. `(set-option :reference-define-fun ho)` is equivalent to the command line option `--reference-define-fun=ho`.
 
 <a name="full-syntax"></a>
 
@@ -2233,7 +2247,7 @@ We distinguish three kinds of file inputs:
 Their expected syntax is `<eo-command>*`.
 - _Reference files_ are files included via the `reference` command.
 Their expected syntax is `<smtlib2-command>*`.
-- _Signature files_ are files given on the command line that have extension `*.eo`, or those that are included via the command `include`. Like proof files, their expected syntax is `<eo-command>*`.
+- _Signature files_ are files given on the command line that have extension `*.eo` (which requires the option `--parse-signature`), or those that are included via the command `include`. Like proof files, their expected syntax is `<eo-command>*`.
 
 As mentioned, the first two kinds of file inputs take into account options concerning the normalization of terms (e.g. `--normalize-num`), while signature files do not.
 Furthermore, the builtin symbols of Eunoia that begin with `eo::` (e.g. `eo::add` or `eo::define`) are only supported in signature files.
