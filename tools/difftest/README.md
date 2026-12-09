@@ -306,8 +306,12 @@ one binary and keeps its directory, to look at what it wrote.
 
 ## Reference cache
 
-`run` caches the reference's results in `work/ref-cache.json`, so repeated runs
-execute only the candidate. A cache entry is keyed on:
+`run` caches the reference's results in `work/ref-cache/`, one gzipped JSON
+file per entry, so repeated runs execute only the candidate. A run reads only
+the entries it needs and writes each one as soon as the reference finishes.
+(An older harness kept the whole cache in one `work/ref-cache.json`, read and
+written whole on each run; it is no longer read, and can be deleted.) A cache
+entry is keyed on:
 
 - the reference binary's SHA-256;
 - the case's arguments and working directory;
@@ -317,7 +321,12 @@ execute only the candidate. A cache entry is keyed on:
 - the timeout;
 - how time and memory are measured.
 
-Use `--no-cache` to rerun the reference anyway.
+Use `--no-cache` to rerun the reference anyway. A reference run that times
+out is not cached, nor is one killed by SIGKILL from outside the harness (by
+the kernel when a memory cap is reached, as in pathos's `scripts/difftest`):
+`run` warns about those runs, since their results are not the checkers'.
+Entries of reference binaries no longer used stay; delete the directory to
+start again.
 
 ## Performance
 

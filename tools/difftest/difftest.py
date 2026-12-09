@@ -21,6 +21,7 @@ import argparse
 import concurrent.futures
 import dataclasses
 import difflib
+import gzip
 import hashlib
 import json
 import os
@@ -614,28 +615,66 @@ def cache_key(ref_sha, case, timeout):
 
 
 class RefCache:
+    """The reference's results, one gzipped JSON file per entry:
+    `<dir>/<first two hex digits of the key>/<key>.json.gz`.
+
+    `get` reads only the entry asked for, so a run's memory does not grow
+    with the cache (the single `ref-cache.json` it replaces was read and
+    written whole on every run: at 8 GB, a run with the cache did not fit
+    in the gates' memory cap). `put` writes the entry at once, through a
+    temporary file and a rename, so a run that is stopped keeps what it
+    has done, and concurrent runs never read half an entry. Entries of
+    reference binaries no longer used are not removed: delete the
+    directory to start again."""
+
     def __init__(self, path):
         self.path = path
-        self.data = {}
-        if path and path.exists():
-            try:
-                self.data = json.loads(path.read_text())
-            except (OSError, ValueError):
-                self.data = {}
+
+    def entry(self, key):
+        return self.path / key[:2] / f"{key}.json.gz"
 
     def get(self, key):
-        entry = self.data.get(key)
-        return Run(**entry) if entry else None
+        if not self.path:
+            return None
+        try:
+            with gzip.open(self.entry(key), "rt", encoding="utf-8",
+                           errors="surrogateescape") as f:
+                return Run(**json.load(f))
+        except (OSError, ValueError, TypeError, EOFError):
+            return None   # missing, unreadable or of an older format
 
     def put(self, key, run):
-        self.data[key] = dataclasses.asdict(run)
+        if not self.path:
+            return
+        path = self.entry(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as raw, \
+                    gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as f:
+                f.write(json.dumps(dataclasses.asdict(run))
+                        .encode("utf-8", "surrogateescape"))
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
-    def save(self):
-        if self.path:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.data))
-            tmp.replace(self.path)
+
+# A run killed by SIGKILL that run_binary's timer did not kill was killed
+# from outside: by the kernel's OOM killer when a memory cap (such as the
+# systemd scope of pathos's scripts/difftest) is reached, or by hand. Its
+# result depends on what else was running, so it is not the reference's
+# answer and is not cached. Through GNU time the signal shows as 128 + 9.
+SIGKILL_NUMBER = 9
+
+
+def killed_from_outside(run):
+    return not run.timed_out and (
+        run.exit_code == -SIGKILL_NUMBER
+        or (GNU_TIME and run.exit_code == 128 + SIGKILL_NUMBER))
 
 
 # ---------------------------------------------------------------------------
@@ -741,6 +780,12 @@ def cmd_run(args):
 
     ref_sha = sha256_file(ref_bin)
     cache = RefCache(None if args.no_cache else Path(args.cache))
+    old_cache = DEFAULT_WORK / "ref-cache.json"
+    if (not args.no_cache and not args.quiet and old_cache.is_file()
+            and Path(args.cache).resolve() == (DEFAULT_WORK / "ref-cache").resolve()):
+        print(f"note: {old_cache} ({old_cache.stat().st_size >> 20} MiB) is no "
+              f"longer read (the cache is now {args.cache}); delete it",
+              file=sys.stderr)
 
     def work(case):
         key = cache_key(ref_sha, case, args.timeout)
@@ -753,6 +798,7 @@ def cmd_run(args):
         return case, key, ref_run, cached, cand_run
 
     results = []
+    killed = []
     accepted_run = load_accepted_run()
     accepted = []
     started = time.monotonic()
@@ -761,7 +807,12 @@ def cmd_run(args):
         for i, fut in enumerate(concurrent.futures.as_completed(futures), 1):
             case, key, ref_run, cached, cand_run = fut.result()
             if not cached and not ref_run.timed_out:
-                cache.put(key, ref_run)
+                if killed_from_outside(ref_run):
+                    killed.append(f"{case.name} (reference)")
+                else:
+                    cache.put(key, ref_run)
+            if killed_from_outside(cand_run):
+                killed.append(f"{case.name} (candidate)")
             ref_n = normalize(ref_run, case.args)
             cand_n = normalize(cand_run, case.args)
             diffs = compare(ref_n, cand_n)
@@ -774,7 +825,11 @@ def cmd_run(args):
                 print(f"\r{i}/{len(cases)}", end="", file=sys.stderr, flush=True)
     if not args.quiet and sys.stderr.isatty():
         print("\r", end="", file=sys.stderr)
-    cache.save()
+    if killed:
+        print(f"warning: {len(killed)} runs killed by SIGKILL from outside the "
+              "harness (a memory cap?); their results are not the checkers' "
+              "and the reference's are not cached: "
+              + ", ".join(sorted(killed)), file=sys.stderr)
     results.sort(key=lambda r: r[0].name)
     elapsed = time.monotonic() - started
 
@@ -1185,8 +1240,9 @@ def main():
     p.add_argument("--show", type=int, default=20,
                    help="print at most this many differing cases (default 20)")
     p.add_argument("--show-all", action="store_true")
-    p.add_argument("--cache", default=str(DEFAULT_WORK / "ref-cache.json"),
-                   help="reference results cache (default work/ref-cache.json)")
+    p.add_argument("--cache", default=str(DEFAULT_WORK / "ref-cache"),
+                   help="reference results cache, a directory "
+                        "(default work/ref-cache)")
     p.add_argument("--no-cache", action="store_true",
                    help="always rerun the reference")
     p.add_argument("--quiet", "-q", action="store_true")
